@@ -1,0 +1,7 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/NutanixMcp.Core/NutanixMcp.Core.csproj" />
+    <Project Path="src/NutanixMcp.Server/NutanixMcp.Server.csproj" />
+    <Project Path="src/NutanixMcp.Tests/NutanixMcp.Tests.csproj" />
+  </Folder>
+</Solution>

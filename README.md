@@ -1,108 +1,46 @@
+<div align="center">
+
+<img src="docs/assets/logo.svg" alt="nutanix-mcp logo" width="160" height="160" />
+
 # nutanix-mcp
 
-Hybrid-retrieval Model Context Protocol server for the Nutanix
-documentation corpus. Built on .NET 10 with pgvector, vchord, and ONNX
-Runtime.
+**Multi-Protocol Nutanix Documentation & KB RAG Server (.NET 11 · PostgreSQL 18 + pgvector · Shared OpenVINO IR FP16)**
 
-[Russian copy → `README.ru.md`](./README.ru.md)
+[![.NET 11](https://img.shields.io/badge/.NET-11.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
+[![MCP 2.4.1](https://img.shields.io/badge/MCP-2.4.1-0A7E8C)](https://modelcontextprotocol.io/)
+[![A2A v1.0](https://img.shields.io/badge/A2A-v1.0-1D4ED8)](https://a2a-protocol.org/)
+[![OpenAPI 3.2](https://img.shields.io/badge/OpenAPI-3.2.0-6BA539)](https://spec.openapis.org/oas/latest.html)
+[![PostgreSQL 18](https://img.shields.io/badge/PostgreSQL-18.7%20%2B%20pgvector-336791?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-## What it does
+</div>
 
-The server combines a dense vector search over `bge-m3` embeddings with
-a sparse BM25 path through `vchord_bm25`, fuses results via Reciprocal
-Rank Fusion, hydrates parent context, and reranks with
-`bge-reranker-v2-m3` (FP32 stock or v0.3.0 fine-tuned INT8 — see
-[`training-rag.md`](./docs/en/training-rag.md)). Seven MCP tools expose
-search, lookup, listing, and health-reporting over either stdio or
-streamable HTTP.
+---
 
-Current production baseline (v0.3.0, 509-query LLM bench fixture):
-**top-1 = 80.2 %, top-5 = 99.6 %, top-10 = 100.0 %, p50 = 2.0 s, p95 = 2.9 s**
-on a CPU-only laptop reaching the local-host PG.
+## Overview
 
-## Quick start
+`nutanix-mcp` is a lightweight, zero-model `.NET 11` multi-protocol agent knowledge server over **7,342 Nutanix documents and 247,755 chunks** (AHV, AOS, Prism Central, Flow, NDB, Files, LCM, DR, and KB articles). Embeddings are computed offline on GPU with **`Snowflake/snowflake-arctic-embed-l-v2.0` @ 512d MRL** (`MRR@10 = 0.8947`, `Hit@10 = 92.1%` on Nutanix golden eval) and served on CPU via a single shared **OpenVINO IR FP16** embedder (`http://127.0.0.1:17450`, zero ONNX files at runtime) backed by **PostgreSQL 18.7** (`uuidv7()`, `halfvec(512)` HNSW, bilingual EN+RU FTS GIN, and Row-Level Security).
 
-### Zero-to-search from a release tarball (recommended)
+## Protocols & Surfaces
 
-```bash
-TAG=v0.3.3
-RID=linux-x64
-gh release download "$TAG" -R ioplane/nutanix-mcp \
-  -p "nutanix-mcp-${TAG}-${RID}.tar.gz"
-tar -xzf "nutanix-mcp-${TAG}-${RID}.tar.gz"
-cd "nutanix-mcp-${TAG}-${RID}"
-sudo bash scripts/install.sh
-```
+| Protocol | Endpoint | Capabilities |
+|---|---|---|
+| **MCP** (Streamable HTTP & `stdio`) | `POST /mcp` | 7 read-only/idempotent tools (`search_docs`, `lookup_section`, `list_documents`, `list_categories`, `get_document`, `get_kb_article`, `get_status`), 5 resource templates (`nutanix://catalog`, `nutanix://categories`, `nutanix://status`, `nutanix://document/{documentId}`, `nutanix://kb/{kbNumber}`), 3 prompts |
+| **A2A v1.0** | `GET /.well-known/agent-card.json`, `POST /a2a/v1` | Agent Card discovery + JSON-RPC 2.0 `message/send`, `tasks/get`, `tasks/cancel` |
+| **llms.txt** | `GET /llms.txt` | Machine-readable agent manifest & category index |
+| **OpenAPI 3.2 + REST** | `GET /openapi/v1.json`, `/api/v1/*` | `/api/v1/search`, `/api/v1/documents`, `/api/v1/categories`, `/api/v1/sections`, `/api/v1/kb/{kbNumber}`, `/api/v1/status` with RFC 9457 `ProblemDetails` |
+| **Health & Security** | `GET /healthz`, `GET /readyz` | Live PG18 readiness check, DNS-rebinding `OriginGuard` (CVE-2025-49596), `X-Request-Id`, `nosniff`, `DENY` |
 
-`scripts/install.sh` stages the binary under
-`/opt/apps/nutanix-mcp-${TAG}-linux-x64/`, symlinks `/usr/local/bin/nutanix-mcp`,
-fetches ONNX models into `/var/lib/nutanix-mcp/models`, runs
-`nutanix-mcp bootstrap --release "$TAG"` (Postgres container + corpus
-restore + tokenizer rebuild), registers the MCP server in
-`~/.claude.json` and via `codex mcp add`, and links the Claude Code
-plugin marketplace. Idempotent. Env-var overrides: `TAG=vX.Y.Z`,
-`MODELS_DIR=…`, `CONN_STRING=…`, `SKIP_BOOTSTRAP=1`.
-
-If you already have the binary on `PATH`, `nutanix-mcp bootstrap --release v0.3.3`
-handles just the PG + corpus phase.
-
-### Developer workflow (from source)
+## Quick Start
 
 ```bash
-podman compose -f docker/compose.yaml up -d postgres
-dotnet ef database update --project src/NutanixMcp.Data
-pwsh scripts/fetch-models.ps1
-dotnet test
-dotnet run --project src/NutanixMcp.Cli -- serve --transport stdio
+dotnet test dotnet/NutanixMcp.slnx -c Release
+dotnet run --project dotnet/src/NutanixMcp.Server -- \
+  --transport http --bind 127.0.0.1 --port 17456 \
+  --embedder-url http://127.0.0.1:17450 \
+  --pg-connection "Host=127.0.0.1;Port=5432;Database=nutanix_rag;Username=nutanix_rag_ro;Password=***"
 ```
 
-## Architecture
+## Citation
 
-```text
-Cli → Server → Core ← Embedding, Data
-```
-
-The `Core` project depends only on the BCL. `Embedding` and `Data` may
-not see each other. Tests may reference any layer. Full diagram and
-component table in [`docs/en/architecture.md`](./docs/en/architecture.md).
-
-## Documentation
-
-- [`docs/`](./docs/) — index. English in `docs/en/`, Russian in `docs/ru/`.
-- [`docs/en/quickstart.md`](./docs/en/quickstart.md) — bring up the
-  server, run the test suite, configure via environment.
-- [`docs/en/retrieval.md`](./docs/en/retrieval.md) — the hybrid pipeline
-  end to end with diagnostics.
-- [`docs/en/operations.md`](./docs/en/operations.md) — health checks,
-  ingest cadence, failure modes.
-- [`docs/en/training-rag.md`](./docs/en/training-rag.md) — bench v2
-  schema, fine-tune plan, levers excluded from v0.1.
-- [`docs/en/quality-gate.md`](./docs/en/quality-gate.md) — Roslyn
-  analyzers, Semgrep, PVS-Studio, format, markdown lint.
-- [`docs/en/roadmap.md`](./docs/en/roadmap.md) — sprint timeline and
-  status.
-
-## Releases
-
-Single-file binaries are published from the `release` workflow for
-Windows, Linux, and macOS on amd64 and arm64. See the
-[Releases page](https://github.com/ioplane/nutanix-mcp/releases) for
-the latest tag and SHA-256 checksums.
-
-## Claude Code plugin
-
-A first-party plugin lives under [`plugin/`](./plugin/). To install via
-the marketplace:
-
-```text
-/plugin marketplace add https://github.com/ioplane/nutanix-mcp
-/plugin install nutanix-mcp
-```
-
-The plugin registers the MCP server, two slash commands
-(`/nutanix-search`, `/nutanix-status`), and one skill that auto-engages
-for Nutanix questions.
-
-## Licence
-
-MIT. See [`LICENSE`](./LICENSE).
+See [CITATION.cff](CITATION.cff) and companion agent skill [plugin/skills/nutanix-mcp/SKILL.md](plugin/skills/nutanix-mcp/SKILL.md).
