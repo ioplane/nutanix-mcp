@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using Npgsql;
 using NutanixMcp.Core.Models;
+using NutanixMcp.Core.Retrieval;
 using Pgvector;
 
 namespace NutanixMcp.Server.Services;
@@ -164,7 +165,8 @@ public sealed class PostgresRagRepository : IAsyncDisposable
                 string cat = reader.GetString(5);
                 string prod = reader.GetString(6);
                 string ver = reader.GetString(7);
-                int? kbNum = await reader.IsDBNullAsync(8, cancellationToken) ? null : reader.GetInt32(8);
+                int? rawKbNum = await reader.IsDBNullAsync(8, cancellationToken) ? null : reader.GetInt32(8);
+                int? kbNum = KbIdentifierParser.Resolve(rawKbNum, docId);
                 string sec = reader.GetString(9);
                 int pageStart = reader.GetInt32(10);
                 int pageEnd = reader.GetInt32(11);
@@ -383,15 +385,18 @@ public sealed class PostgresRagRepository : IAsyncDisposable
             SELECT document_id, slug, title, url, category, product, version, doc_type,
                    kb_number, tags_json::text, pages, section_count, chunk_count, content_sha256, ingested_at
             FROM rag_documents
-            WHERE tenant_id = $1 AND kb_number = $2
+            WHERE tenant_id = $1
+              AND (kb_number = $2 OR upper(document_id) = $3)
             LIMIT 1
             """;
 
+        string canonicalDocId = string.Create(CultureInfo.InvariantCulture, $"KB-{kbNumber}");
         DocumentSummary? doc = null;
         await using (NpgsqlCommand cmd = new(docSql, conn, tx))
         {
             cmd.Parameters.AddWithValue(tenantId);
             cmd.Parameters.AddWithValue(kbNumber);
+            cmd.Parameters.AddWithValue(canonicalDocId);
             await using NpgsqlDataReader reader = await cmd.ExecuteReaderAsync(cancellationToken);
             if (await reader.ReadAsync(cancellationToken))
             {
@@ -510,11 +515,13 @@ public sealed class PostgresRagRepository : IAsyncDisposable
 
     private static async Task<DocumentSummary> ReadDocumentAsync(NpgsqlDataReader reader, CancellationToken ct)
     {
-        int? kbNum = await reader.IsDBNullAsync(8, ct) ? null : reader.GetInt32(8);
+        string docId = reader.GetString(0);
+        int? rawKbNum = await reader.IsDBNullAsync(8, ct) ? null : reader.GetInt32(8);
+        int? kbNum = KbIdentifierParser.Resolve(rawKbNum, docId);
         string tagsRaw = reader.GetString(9);
         string[] tags = ParseTags(tagsRaw);
         return new DocumentSummary(
-            DocumentId: reader.GetString(0),
+            DocumentId: docId,
             Slug: reader.GetString(1),
             Title: reader.GetString(2),
             Url: reader.GetString(3),

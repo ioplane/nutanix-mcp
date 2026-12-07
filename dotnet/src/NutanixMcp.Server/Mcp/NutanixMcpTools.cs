@@ -4,6 +4,7 @@ using System.Text.Json;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using NutanixMcp.Core.Models;
+using NutanixMcp.Core.Retrieval;
 using NutanixMcp.Server.Services;
 
 namespace NutanixMcp.Server.Mcp;
@@ -149,22 +150,6 @@ public sealed class NutanixMcpTools
 
     internal static bool TryParseKbNumber(string? raw, out int kbNumber)
     {
-        kbNumber = 0;
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return false;
-        }
-
-        string trimmed = raw.Trim();
-        if (trimmed.StartsWith("KB-", StringComparison.OrdinalIgnoreCase))
-        {
-            trimmed = trimmed[3..];
-        }
-        else if (trimmed.StartsWith("KB", StringComparison.OrdinalIgnoreCase))
-        {
-            trimmed = trimmed[2..];
-        }
-
-        return int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out kbNumber) && kbNumber > 0;
+        return KbIdentifierParser.TryParse(raw, out kbNumber);
     }
 }

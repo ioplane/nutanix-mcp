@@ -143,6 +143,8 @@ public sealed class NutanixProtocolsTests
 
         string kbJson = await tools.GetKbArticleAsync("KB-10001", ct);
         Assert.Contains("KB full body.", kbJson, StringComparison.Ordinal);
+        string kbNumericJson = await tools.GetKbArticleAsync("10001", ct);
+        Assert.Contains("KB full body.", kbNumericJson, StringComparison.Ordinal);
         await Assert.ThrowsAsync<McpProtocolException>(async () => await tools.GetKbArticleAsync("KB-99999", ct));
 
         string secJson = await tools.LookupSectionAsync("KB-10001", "VLAN Configuration", ct);
@@ -168,6 +170,31 @@ public sealed class NutanixProtocolsTests
         string llms = await LlmsTxtGenerator.GenerateAsync(new Uri("http://127.0.0.1:17456"), svc, ct);
         Assert.Contains("# nutanix-mcp", llms, StringComparison.Ordinal);
         Assert.Contains("/.well-known/agent-card.json", llms, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("KB-9373", true, 9373)]
+    [InlineData("kb-9373", true, 9373)]
+    [InlineData("KB9373", true, 9373)]
+    [InlineData("9373", true, 9373)]
+    [InlineData("  KB-9373  ", true, 9373)]
+    [InlineData("", false, 0)]
+    [InlineData("KB-0", false, 0)]
+    [InlineData("-9373", false, 0)]
+    [InlineData("not-a-kb", false, 0)]
+    public void KbIdentifierParser_ParsesSupportedFormats(string input, bool expectedOk, int expectedNumber)
+    {
+        bool ok = KbIdentifierParser.TryParse(input, out int parsed);
+        Assert.Equal(expectedOk, ok);
+        Assert.Equal(expectedNumber, parsed);
+    }
+
+    [Fact]
+    public void KbIdentifierParser_ResolvesFallbackFromDocumentId()
+    {
+        Assert.Equal(9373, KbIdentifierParser.Resolve(null, "KB-9373"));
+        Assert.Equal(9373, KbIdentifierParser.Resolve(9373, "other-doc"));
+        Assert.Null(KbIdentifierParser.Resolve(null, "ahv-admin-guide"));
     }
 
     [Fact]

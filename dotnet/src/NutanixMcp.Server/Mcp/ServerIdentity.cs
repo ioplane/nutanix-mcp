@@ -6,7 +6,7 @@ public static class ServerIdentity
 {
     public const string Name = "nutanix-mcp";
     public const string Title = "Nutanix Documentation Multi-Protocol RAG Server";
-    public const string Version = "1.0.0";
+    public const string Version = "1.0.1";
 
     public const string Instructions =
         "Use search_docs for hybrid semantic + lexical retrieval across Nutanix documentation and KB articles (AHV, AOS, Prism Central, Flow, NDB, Files, LCM, DR). " +
